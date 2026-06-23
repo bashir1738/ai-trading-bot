@@ -50,7 +50,7 @@ export default function Navbar() {
             <nav className="flex items-center gap-1 overflow-x-auto scrollbar-none">
               {links.map(({ href, label }) => {
                 const active = pathname === href
-                const targetUrl = activeSymbol ? `${href === '/' ? '' : href}?symbol=${encodeURIComponent(activeSymbol)}` : href
+                const targetUrl = activeSymbol ? `${href === '/' ? '/' : href}?symbol=${encodeURIComponent(activeSymbol)}` : href
                 return (
                   <Link
                     key={href}
