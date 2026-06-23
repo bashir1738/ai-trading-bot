@@ -29,8 +29,12 @@ export const getBotStatus = (symbol?: string): Promise<BotStatus> => {
   return fetchApi<BotStatus>(url)
 }
 
-export const getTrades = (limit = 50): Promise<Trade[]> =>
-  fetchApi<Trade[]>(`/api/trades?limit=${limit}`)
+export const getTrades = (limit = 50, symbol?: string): Promise<Trade[]> => {
+  const url = symbol
+    ? `/api/trades?limit=${limit}&symbol=${encodeURIComponent(symbol)}`
+    : `/api/trades?limit=${limit}`
+  return fetchApi<Trade[]>(url)
+}
 
 export const getSymbols = (): Promise<string[]> =>
   fetchApi<string[]>('/api/symbols')
