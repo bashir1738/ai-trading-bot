@@ -1,4 +1,5 @@
 'use client'
+import { useSearchParams } from 'next/navigation'
 import useSWR from 'swr'
 import { getBotStatus } from '@/lib/api'
 import BotStatusCard from '@/components/BotStatus'
@@ -6,9 +7,12 @@ import type { BotStatus } from '@/lib/types'
 import { RefreshCw } from 'lucide-react'
 
 export default function StatusPage() {
+  const searchParams = useSearchParams()
+  const symbol = searchParams.get('symbol') || 'BTC/USDT'
+
   const { data, isLoading, error, isValidating } = useSWR<BotStatus>(
-    'status',
-    getBotStatus,
+    ['status', symbol],
+    () => getBotStatus(symbol),
     { refreshInterval: 15000 }
   )
 

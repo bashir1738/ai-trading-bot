@@ -31,6 +31,8 @@ FEATURE_COLS = [
     "ema_ratio",
     "vol_ratio",
     "returns",
+    "macd_cross",
+    "vol_spike",
 ]
 
 
@@ -193,23 +195,32 @@ def main() -> None:
     logger.remove()
     logger.add(sys.stdout, level="INFO", format="<level>{message}</level>")
 
-    print(f"Fetching candles: {settings.SYMBOL}/{settings.TIMEFRAME}")
-    raw = get_candles(settings.SYMBOL, settings.TIMEFRAME, limit=5000)
-    if len(raw) < 200:
-        print(f"ERROR: Only {len(raw)} candles in DB. Need ≥ 200. Run the bot first.")
+    print(f"Fetching candles for symbols: {settings.symbols}/{settings.TIMEFRAME}")
+    all_dfs = []
+    
+    for symbol in settings.symbols:
+        raw = get_candles(symbol, settings.TIMEFRAME, limit=5000)
+        if len(raw) < 150:
+            print(f"WARNING: Symbol {symbol} has only {len(raw)} candles in DB. Need ≥ 150. Skipping.")
+            continue
+        
+        print(f"Computing indicators on {len(raw)} candles for {symbol}…")
+        df = compute_indicators(raw)
+        
+        print(f"Generating labels for {symbol}…")
+        df = generate_labels(df, forward_candles=4, threshold=0.003)
+        if len(df) >= 100:
+            all_dfs.append(df)
+        else:
+            print(f"WARNING: Only {len(df)} labelled rows for {symbol}. Skipping.")
+
+    if not all_dfs:
+        print("ERROR: No symbols had enough data to train. Run the bot first to seed candles.")
         sys.exit(1)
 
-    print(f"Computing indicators on {len(raw)} candles…")
-    df = compute_indicators(raw)
-
-    print("Generating labels…")
-    df = generate_labels(df, forward_candles=4, threshold=0.003)
-    if len(df) < 100:
-        print(f"ERROR: Only {len(df)} labelled rows. Need more data.")
-        sys.exit(1)
-
-    print(f"Preparing features from {len(df)} rows…")
-    X, y = prepare_features(df)
+    combined_df = pd.concat(all_dfs, ignore_index=True)
+    print(f"Preparing features from {len(combined_df)} total combined rows…")
+    X, y = prepare_features(combined_df)
     print(f"Feature matrix: {X.shape}  |  Features: {FEATURE_COLS}")
 
     model = train_model(X, y)

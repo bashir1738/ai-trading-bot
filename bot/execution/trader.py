@@ -71,7 +71,7 @@ def get_current_price(symbol: Optional[str] = None) -> float:
     Returns:
         Latest price as a float.
     """
-    symbol = symbol or settings.SYMBOL
+    symbol = symbol or settings.symbols[0]
     ticker = _get_exchange().fetch_ticker(symbol)
     price = float(ticker["last"])
     logger.debug("Current price {}: {:.2f}", symbol, price)

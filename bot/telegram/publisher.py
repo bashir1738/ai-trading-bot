@@ -40,7 +40,7 @@ def format_signal_message(signal: dict[str, Any]) -> str:
     tp = float(signal["take_profit"])
     rr = float(signal.get("risk_reward", 0))
     confidence = float(signal["confidence"])
-    symbol = signal.get("symbol", settings.SYMBOL)
+    symbol = signal.get("symbol", settings.symbols[0])
     timeframe = signal.get("timeframe", settings.TIMEFRAME)
 
     # Timestamp: Unix ms → WAT datetime string

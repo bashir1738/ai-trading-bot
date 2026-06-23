@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import getDb from '@/lib/db'
 import type { BotStatus, OpenPosition } from '@/lib/types'
 
@@ -25,14 +25,16 @@ interface TradeRow {
   opened_at: string
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url)
+    const symbol = searchParams.get('symbol') || 'BTC/USDT'
     const db = getDb()
 
-    // Last signal
+    // Last signal for this symbol
     const lastSignal = db
-      .prepare('SELECT timestamp, direction, created_at FROM signals ORDER BY timestamp DESC LIMIT 1')
-      .get() as SignalRow | undefined
+      .prepare('SELECT timestamp, direction, created_at FROM signals WHERE symbol = ? ORDER BY timestamp DESC LIMIT 1')
+      .get(symbol) as SignalRow | undefined
 
     let status: BotStatus['status'] = 'unknown'
     if (lastSignal) {
@@ -40,27 +42,27 @@ export async function GET() {
       status = minutesSince < 30 ? 'running' : 'stalled'
     }
 
-    // Signals today
+    // Signals today for this symbol
     const today = new Date().toISOString().slice(0, 10)
     const { cnt: totalToday } = db
-      .prepare("SELECT COUNT(*) as cnt FROM signals WHERE date(created_at) = ?")
-      .get(today) as CountRow
+      .prepare("SELECT COUNT(*) as cnt FROM signals WHERE symbol = ? AND date(created_at) = ?")
+      .get(symbol, today) as CountRow
 
-    // Circuit breaker
+    // Circuit breaker (global performance check)
     const todayStats = db
       .prepare('SELECT pnl_pct FROM daily_stats WHERE date = ?')
       .get(today) as PnlRow | undefined
     const maxLoss = parseFloat(process.env.MAX_DAILY_LOSS_PCT ?? '0.05')
     const circuitBreaker = todayStats ? todayStats.pnl_pct < -maxLoss : false
 
-    // Open position
+    // Open position for this symbol
     const openTrade = db
       .prepare(`
         SELECT direction, entry_price, quantity, stop_loss, take_profit, opened_at
-        FROM trades WHERE status = 'open'
+        FROM trades WHERE status = 'open' AND symbol = ?
         ORDER BY opened_at DESC LIMIT 1
       `)
-      .get() as TradeRow | undefined
+      .get(symbol) as TradeRow | undefined
 
     const open_position: OpenPosition | null = openTrade
       ? {
@@ -80,7 +82,7 @@ export async function GET() {
       total_signals_today:    totalToday,
       circuit_breaker_active: circuitBreaker,
       testnet:                process.env.BOT_TESTNET === 'true',
-      symbol:                 process.env.BOT_SYMBOL ?? 'BTC/USDT',
+      symbol:                 symbol,
       timeframe:              process.env.BOT_TIMEFRAME ?? '4h',
       open_position,
     }

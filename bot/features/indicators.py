@@ -17,6 +17,7 @@ INDICATOR_COLS = [
     "bb_upper", "bb_mid", "bb_lower", "bb_position",
     "atr", "ema20", "ema50", "ema_ratio",
     "vol_sma", "vol_ratio", "returns",
+    "macd_cross", "vol_spike",
 ]
 
 
@@ -87,6 +88,9 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df["vol_ratio"] = df["volume"] / df["vol_sma"].replace(0.0, float("nan"))
 
     df["returns"] = df["close"].pct_change()
+
+    df["macd_cross"] = (df["macd"] > df["macd_signal"]).astype(float)
+    df["vol_spike"] = (df["vol_ratio"] > 2.0).astype(float)
 
     # ── Drop warm-up NaN rows ─────────────────
     before = len(df)
