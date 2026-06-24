@@ -66,6 +66,10 @@ class Settings:
     MODEL_PATH: str
     LOG_PATH: str
 
+    @property
+    def symbols(self) -> list[str]:
+        return [s.strip() for s in self.SYMBOL.split(",") if s.strip()]
+
 
 def _load() -> Settings:
     return Settings(

@@ -238,12 +238,13 @@ def _monitor_position(trade: dict, signal_direction: str) -> None:
 # ─────────────────────────────────────────────
 
 
-def _execute_entry(sig: dict, levels: dict, signal_id: int) -> None:
+def _execute_entry(symbol: str, sig: dict, levels: dict, signal_id: int) -> None:
     """Open a new long position on the exchange.
 
     Validates minimum notional before placing the order.
 
     Args:
+        symbol:    Trading pair, e.g. 'BTC/USDT'.
         sig:       Signal dict with direction, entry_price, atr, confidence.
         levels:    Risk levels dict with stop_loss, take_profit, risk_reward.
         signal_id: DB id of the saved signal row.
@@ -264,11 +265,11 @@ def _execute_entry(sig: dict, levels: dict, signal_id: int) -> None:
             return
 
         qty  = position_size(balance, sig["entry_price"])
-        fill = place_market_order(settings.SYMBOL, "buy", qty)
+        fill = place_market_order(symbol, "buy", qty)
 
         trade_id = save_trade({
             "signal_id":      signal_id,
-            "symbol":         settings.SYMBOL,
+            "symbol":         symbol,
             "direction":      sig["direction"],
             "entry_order_id": fill["order_id"],
             "entry_price":    fill["avg_price"],
@@ -282,7 +283,7 @@ def _execute_entry(sig: dict, levels: dict, signal_id: int) -> None:
         prefix = "[TESTNET] " if settings.BINANCE_TESTNET else ""
         asyncio.run(send_alert(
             f"{prefix}🚀 Trade opened\n\n"
-            f"Pair:        {settings.SYMBOL}\n"
+            f"Pair:        {symbol}\n"
             f"Direction:   🟢 LONG\n"
             f"Entry:       ${fill['avg_price']:,.2f}\n"
             f"Quantity:    {fill['quantity']:.6f}\n"
@@ -319,12 +320,7 @@ def run_signal_check() -> None:
     try:
         logger.info("─── Signal check ───")
 
-        # 1. Fetch and store fresh candles
-        df = fetch_ohlcv(settings.SYMBOL, settings.TIMEFRAME, limit=500)
-        inserted = upsert_candles(df)
-        logger.info("Candles: {} fetched, {} new", len(df), inserted)
-
-        # 2. Circuit breaker
+        # 1. Circuit breaker (global)
         if _circuit_breaker_active():
             asyncio.run(send_alert(
                 f"⛔ Circuit breaker active — trading paused today.\n"
@@ -332,48 +328,63 @@ def run_signal_check() -> None:
             ))
             return
 
-        # 3. Always generate a signal (needed even when in a trade for early exit)
-        df_db = get_candles(settings.SYMBOL, settings.TIMEFRAME, limit=500)
-        sig   = predict_signal(df_db)
+        for symbol in settings.symbols:
+            logger.info("Checking symbol: {}", symbol)
+            try:
+                # 2. Fetch and store fresh candles
+                df = fetch_ohlcv(symbol, settings.TIMEFRAME, limit=500)
+                inserted = upsert_candles(df)
+                logger.info("{}: Candles: {} fetched, {} new", symbol, len(df), inserted)
 
-        # 4. If a position is open: monitor it (uses signal for early exit)
-        open_trade = get_open_trade(settings.SYMBOL)
-        if open_trade:
-            _monitor_position(open_trade, sig["direction"])
-            return  # Never stack a second position
+                # 3. Always generate a signal (needed even when in a trade for early exit)
+                df_db = get_candles(symbol, settings.TIMEFRAME, limit=500)
+                if df_db.empty or len(df_db) < 50:
+                    logger.warning("{}: Not enough candles in DB to compute features ({})", symbol, len(df_db))
+                    continue
 
-        # ── No open position below this line ──
+                sig = predict_signal(df_db)
 
-        if sig["direction"] == "HOLD":
-            logger.info("Signal: HOLD (conf={:.2%}) — skipping", sig["confidence"])
-            return
+                # 4. If a position is open: monitor it (uses signal for early exit)
+                open_trade = get_open_trade(symbol)
+                if open_trade:
+                    _monitor_position(open_trade, sig["direction"])
+                    continue  # Never stack a second position for this symbol
 
-        # 5. Compute risk levels and save signal record
-        levels = calculate_levels(sig["direction"], sig["entry_price"], sig["atr"])
-        now_ms = int(datetime.datetime.now(tz=datetime.timezone.utc).timestamp() * 1000)
-        signal_row = {
-            "symbol":       settings.SYMBOL,
-            "timestamp":    now_ms,
-            "direction":    sig["direction"],
-            "confidence":   sig["confidence"],
-            "entry_price":  sig["entry_price"],
-            "stop_loss":    levels["stop_loss"],
-            "take_profit":  levels["take_profit"],
-            "risk_reward":  levels["risk_reward"],
-            "atr":          sig["atr"],
-        }
-        signal_id = save_signal(signal_row)
+                # ── No open position below this line ──
 
-        # 6. Publish signal to Telegram regardless of direction
-        published = asyncio.run(publish_signal({**signal_row, "timeframe": settings.TIMEFRAME}))
-        if published:
-            mark_signal_published(signal_id)
+                if sig["direction"] == "HOLD":
+                    logger.info("{}: Signal: HOLD (conf={:.2%}) — skipping", symbol, sig["confidence"])
+                    continue
 
-        # 7. Execute only BUY on spot (SELL = publish-only, no shorting)
-        if sig["direction"] == "BUY":
-            _execute_entry(sig, levels, signal_id)
-        else:
-            logger.info("SELL signal on spot with no open position — published only (no shorting)")
+                # 5. Compute risk levels and save signal record
+                levels = calculate_levels(sig["direction"], sig["entry_price"], sig["atr"])
+                now_ms = int(datetime.datetime.now(tz=datetime.timezone.utc).timestamp() * 1000)
+                signal_row = {
+                    "symbol":       symbol,
+                    "timestamp":    now_ms,
+                    "direction":    sig["direction"],
+                    "confidence":   sig["confidence"],
+                    "entry_price":  sig["entry_price"],
+                    "stop_loss":    levels["stop_loss"],
+                    "take_profit":  levels["take_profit"],
+                    "risk_reward":  levels["risk_reward"],
+                    "atr":          sig["atr"],
+                }
+                signal_id = save_signal(signal_row)
+
+                # 6. Publish signal to Telegram regardless of direction
+                published = asyncio.run(publish_signal({**signal_row, "timeframe": settings.TIMEFRAME}))
+                if published:
+                    mark_signal_published(signal_id)
+
+                # 7. Execute only BUY on spot (SELL = publish-only, no shorting)
+                if sig["direction"] == "BUY":
+                    _execute_entry(symbol, sig, levels, signal_id)
+                else:
+                    logger.info("{}: SELL signal on spot with no open position — published only (no shorting)", symbol)
+
+            except Exception as e:
+                logger.error("Failed checking symbol {}: {}", symbol, e)
 
     except Exception as exc:
         logger.exception("run_signal_check failed: {}", exc)
@@ -415,7 +426,12 @@ def send_daily_summary() -> None:
         # Fallback: use signal-replay estimate if no trades closed
         if not closed_yesterday:
             sig_df     = pd.DataFrame(signals) if signals else pd.DataFrame()
-            candles_df = get_candles(settings.SYMBOL, settings.TIMEFRAME, limit=2000)
+            candles_list = []
+            for s in settings.symbols:
+                c_df = get_candles(s, settings.TIMEFRAME, limit=2000)
+                if not c_df.empty:
+                    candles_list.append(c_df)
+            candles_df = pd.concat(candles_list, ignore_index=True) if candles_list else pd.DataFrame()
             outcomes   = evaluate_outcomes(sig_df, candles_df)
             pnl_pct    = outcomes["pnl_pct"]
             win_rate   = outcomes["win_rate"]

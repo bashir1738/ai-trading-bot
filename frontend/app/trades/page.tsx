@@ -14,10 +14,15 @@ function StatPill({ label, value, color = 'text-gray-100' }: { label: string; va
   )
 }
 
+import { useSearchParams } from 'next/navigation'
+
 export default function TradesPage() {
+  const searchParams = useSearchParams()
+  const symbol = searchParams.get('symbol') || undefined
+
   const { data: trades = [], isLoading, isValidating } = useSWR<Trade[]>(
-    'trades',
-    () => getTrades(50),
+    ['trades', symbol],
+    () => getTrades(50, symbol),
     { refreshInterval: 15000 }
   )
 
@@ -33,7 +38,7 @@ export default function TradesPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-100">Trades</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Live execution history · refreshes every 15s
+            Live execution history {symbol ? `for ${symbol}` : ''} · refreshes every 15s
           </p>
         </div>
         <RefreshCw

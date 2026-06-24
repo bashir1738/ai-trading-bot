@@ -46,6 +46,20 @@ _COIN_IDS = {
     "MATIC": "matic-network",
     "LINK": "chainlink",
     "LTC": "litecoin",
+    "TRX": "tron",
+    "SHIB": "shiba-inu",
+    "TON": "the-open-network",
+    "NEAR": "near",
+    "SUI": "sui",
+    "PEPE": "pepe",
+    "WIF": "dogwifhat",
+    "UNI": "uniswap",
+    "APT": "aptos",
+    "ICP": "internet-computer",
+    "FET": "fetch-ai",
+    "TAO": "bittensor",
+    "RENDER": "render-token",
+    "SEI": "sei-network",
 }
 
 # Map a TIMEFRAME string to the CoinGecko `days` window that yields it.
@@ -68,15 +82,22 @@ def _parse_symbol(symbol: str) -> tuple[str, str]:
     Raises:
         ValueError: If the base asset has no known CoinGecko id.
     """
-    base = symbol.split("/")[0].upper()
+    parts = symbol.split("/")
+    base = parts[0].upper()
+    quote = parts[1].upper() if len(parts) > 1 else "USDT"
+
     coin_id = _COIN_IDS.get(base)
     if coin_id is None:
         raise ValueError(
             f"No CoinGecko coin id mapped for '{base}'. "
             f"Add it to _COIN_IDS in bot/data/fetcher.py. Known: {sorted(_COIN_IDS)}"
         )
-    # USDT / USDC / BUSD all track USD on CoinGecko
-    return coin_id, "usd"
+    # USDT / USDC / BUSD / FDUSD / TUSD all track USD on CoinGecko
+    if quote in ["USDT", "USDC", "BUSD", "FDUSD", "TUSD", "USD"]:
+        vs_currency = "usd"
+    else:
+        vs_currency = quote.lower()
+    return coin_id, vs_currency
 
 
 def _days_for_timeframe(timeframe: str) -> int:
@@ -211,7 +232,7 @@ def fetch_ohlcv(
         DataFrame with columns [symbol, timeframe, timestamp, open, high, low,
         close, volume]. timestamp is Unix milliseconds (integer).
     """
-    symbol = symbol or settings.SYMBOL
+    symbol = symbol or settings.symbols[0]
     timeframe = timeframe or settings.TIMEFRAME
 
     coin_id, vs_currency = _parse_symbol(symbol)

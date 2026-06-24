@@ -1,19 +1,23 @@
 'use client'
 import useSWR from 'swr'
+import { useSearchParams } from 'next/navigation'
 import { getCandles, getSignals } from '@/lib/api'
 import CandleChart from '@/components/CandleChart'
 import type { Candle, Signal } from '@/lib/types'
 import { RefreshCw, TrendingUp } from 'lucide-react'
 
 export default function ChartPage() {
+  const searchParams = useSearchParams()
+  const symbol = searchParams.get('symbol') || 'BTC/USDT'
+
   const { data: candles = [], isLoading: cl, isValidating: cv } = useSWR<Candle[]>(
-    'candles',
-    () => getCandles('BTC/USDT', '4h', 200),
+    ['candles', symbol],
+    () => getCandles(symbol, '4h', 200),
     { refreshInterval: 60000 }
   )
   const { data: signals = [], isLoading: sl } = useSWR<Signal[]>(
-    'signals-chart',
-    () => getSignals(50),
+    ['signals-chart', symbol],
+    () => getSignals(50, symbol),
     { refreshInterval: 30000 }
   )
 
@@ -24,7 +28,7 @@ export default function ChartPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-100">Price chart</h1>
-          <p className="text-sm text-gray-500 mt-1">BTC/USDT · 4h · signal markers overlaid</p>
+          <p className="text-sm text-gray-500 mt-1">{symbol} · 4h · signal markers overlaid</p>
         </div>
         <div className="flex items-center gap-2 text-xs text-gray-500">
           <RefreshCw size={11} className={cv ? 'animate-spin text-teal-400' : ''} />
